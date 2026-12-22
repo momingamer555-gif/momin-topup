@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Momin-TopUp — Free Fire Auto TopUp</title>
+  <style>
+    :root { --bg:#0b0f19; --card:#131a2a; --accent:#ff5a1f; --text:#f3f6fc; --muted:#9aa6bd; --border:#25314d; }
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    body{margin:0;background:var(--bg);color:var(--text)}
+    header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--border);background:#0f1523;position:sticky;top:0}
+    .brand{font-weight:800;font-size:18px;color:#fff}.brand span{color:var(--accent)}
+    button{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer}
+    button.ghost{background:#1c263d;border:1px solid var(--border)}
+    .wrap{max-width:960px;margin:24px auto;padding:0 16px;display:grid;gap:16px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+    .pack{cursor:pointer;transition:.15s}.pack.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+    input,select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:#0c1220;color:#fff;margin-top:6px}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .muted{color:var(--muted);font-size:13px}
+    .status{padding:10px 12px;border-radius:10px;background:#172238;border:1px solid var(--border);font-size:13px;white-space:pre-wrap}
+    dialog{border:1px solid var(--border);border-radius:16px;background:var(--card);color:var(--text);max-width:420px;width:92%}
+    dialog::backdrop{background:rgba(0,0,0,.65)}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Momin<span>-TopUp</span></div>
+    <div class="row">
+      <span id="userBadge" class="muted">Guest</span>
+      <button id="openAuthBtn" class="ghost">Login / Sign Up</button>
+      <button id="logoutBtn" class="ghost" style="display:none">Logout</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="card">
+      <h2 style="margin:0 0 6px">Free Fire UID Top-Up</h2>
+      <div class="muted">Instant bKash & Nagad manual/auto verification • Number: <strong id="payNum">01337593026</strong> <button class="ghost" style="padding:4px 10px" onclick="copyNum()">Copy</button></div>
+      <div class="row" style="margin-top:12px">
+        <label style="flex:1;min-width:220px">Player UID
+          <input id="uidInput" placeholder="e.g. 1234567890" />
+        </label>
+        <label style="width:180px">Method
+          <select id="methodInput">
+            <option value="bKash">bKash</option>
+            <option value="Nagad">Nagad</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid" id="packs" style="margin-top:14px"></div>
+      <div class="row" style="margin-top:14px">
+        <input id="trxInput" placeholder="Transaction ID (TrxID)" style="flex:1;min-width:220px;margin:0" />
+        <button onclick="submitOrder()">Submit Order</button>
+      </div>
+      <div id="orderStatus" class="status" style="margin-top:12px">Ready. Select a pack and enter UID + TrxID.</div>
+    </section>
+  </main>
+
+  <dialog id="authDialog">
+    <form method="dialog" style="display:grid;gap:10px">
+      <div class="row" style="justify-content:space-between">
+        <strong>Account Auth</strong>
+        <button class="ghost" onclick="authDialog.close()">✕</button>
+      </div>
+      <button type="button" onclick="googleSignIn()">Continue with Google</button>
+      <input id="authEmail" type="email" placeholder="Email (e.g. name@gmail.com)" />
+      <input id="authPass" type="password" placeholder="Password (min 6 chars)" />
+      <div class="row">
+        <button type="button" style="flex:1" onclick="emailLogin()">Login</button>
+        <button type="button" class="ghost" style="flex:1" onclick="emailSignUp()">Sign Up</button>
+      </div>
+      <button type="button" class="ghost" onclick="resetPass()">Forgot Password?</button>
+      <div id="authMsg" class="status">Firebase: momin-topup</div>
+    </form>
+  </dialog>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth, onAuthStateChanged, signInWithEmailAndPassword,
+      createUserWithEmailAndPassword, sendEmailVerification,
+      sendPasswordResetEmail, GoogleAuthProvider, signInWithPopup, signOut
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getDatabase, ref, push, set } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyC3wx8C-SxIObHJDCEpM_OEqxo9By6PN_8",
+      authDomain: "momin-topup.firebaseapp.com",
+      databaseURL: "https://momin-topup-default-rtdb.firebaseio.com",
+      projectId: "momin-topup",
+      storageBucket: "momin-topup.firebasestorage.app",
+      messagingSenderId: "133601902370",
+      appId: "1:133601902370:web:3eb5b12bf3ec4017fa2f7b",
+      measurementId: "G-G8W44E88Q4"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    const PACKS = [
+      { id: "115d", name: "115 Diamonds", price: 85 },
+      { id: "240d", name: "240 Diamonds", price: 160 },
+      { id: "505d", name: "505 Diamonds", price: 370 },
+      { id: "weekly", name: "Weekly Lite", price: 160 }
+    ];
+    let selectedPack = PACKS[0];
+
+    const packsEl = document.getElementById("packs");
+    PACKS.forEach((p, i) => {
+      const div = document.createElement("div");
+      div.className = "card pack" + (i === 0 ? " active" : "");
+      div.innerHTML = `<strong>${p.name}</strong><div class="muted">৳${p.price}</div>`;
+      div.onclick = () => {
+        document.querySelectorAll(".pack").forEach(el => el.classList.remove("active"));
+        div.classList.add("active");
+        selectedPack = p;
+      };
+      packsEl.appendChild(div);
+    });
+
+    const authDialog = document.getElementById("authDialog");
+    document.getElementById("openAuthBtn").onclick = () => authDialog.showModal();
+    document.getElementById("logoutBtn").onclick = () => signOut(auth);
+
+    const setAuthMsg = (t) => document.getElementById("authMsg").textContent = t;
+
+    window.copyNum = () => navigator.clipboard?.writeText("01337593026");
+
+    window.googleSignIn = async () => {
+      try {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+        authDialog.close();
+      } catch (e) { setAuthMsg(e.message); }
+    };
+
+    window.emailLogin = async () => {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, authEmail.value.trim(), authPass.value);
+        if (!cred.user.emailVerified) setAuthMsg("Logged in, but please verify your email inbox.");
+        authDialog.close();
+      } catch (e) { setAuthMsg(e.message); }
+    };
+
+    window.emailSignUp = async () => {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, authEmail.value.trim(), authPass.value);
+        await sendEmailVerification(cred.user);
+        setAuthMsg("Account created! Verification email sent (check Inbox/Spam).");
+      } catch (e) { setAuthMsg(e.message); }
+    };
+
+    window.resetPass = async () => {
+      try {
+        await sendPasswordResetEmail(auth, authEmail.value.trim());
+        setAuthMsg("Password reset email sent.");
+      } catch (e) { setAuthMsg(e.message); }
+    };
+
+    window.submitOrder = async () => {
+      const uid = uidInput.value.trim();
+      const trxId = trxInput.value.trim();
+      if (!uid || !trxId) return (orderStatus.textContent = "UID এবং TrxID দুটোই দিন।");
+      const user = auth.currentUser;
+      const order = {
+        uid, trxId,
+        method: methodInput.value,
+        receiver: "01337593026",
+        pack: selectedPack,
+        userId: user ? user.uid : "guest",
+        email: user ? user.email : null,
+        status: "pending",
+        createdAt: Date.now()
+      };
+      try {
+        const newRef = push(ref(db, "orders"));
+        await set(newRef, order);
+        orderStatus.textContent = `Order saved (${newRef.key}) • ${selectedPack.name} • ${order.method} ${trxId}`;
+      } catch (e) {
+        orderStatus.textContent = "DB error: " + e.message;
+      }
+    };
+
+    onAuthStateChanged(auth, (user) => {
+      userBadge.textContent = user ? `${user.email}${user.emailVerified ? "" : " (unverified)"}` : "Guest";
+      openAuthBtn.style.display = user ? "none" : "inline-block";
+      logoutBtn.style.display = user ? "inline-block" : "none";
+    });
+  </script>
+</body>
+</html>
